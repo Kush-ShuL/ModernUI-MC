@@ -67,6 +67,7 @@ public class ModernPreparedText implements Font.PreparedText {
     private final float totalAdvance;
     private final BakedGlyph[] glyphs;
     private final float[] positions;
+    private final float[] effectPositions;
     private final int[] flags;
     private final ArrayList<TextRenderable> customRenderables;
 
@@ -90,6 +91,7 @@ public class ModernPreparedText implements Font.PreparedText {
         this.totalAdvance = totalAdvance;
         this.glyphs = glyphs;
         this.positions = positions;
+        this.effectPositions = positions;
         this.flags = flags;
         this.customRenderables = customRenderables;
     }
@@ -108,7 +110,7 @@ public class ModernPreparedText implements Font.PreparedText {
             }
         }
 
-        final var positions = layout.getPositions();
+        final var positions = layout.getGlyphPositions();
         final var flags = layout.getGlyphFlags();
 
         final float baseline = top + TextLayout.sBaselineOffset;
@@ -272,6 +274,7 @@ public class ModernPreparedText implements Font.PreparedText {
         this.totalAdvance = layout.getTotalAdvance();
         this.glyphs = glyphs;
         this.positions = positions;
+        this.effectPositions = layout.getPositions();
         this.flags = flags;
         this.customRenderables = customRenderables;
     }
@@ -340,7 +343,7 @@ public class ModernPreparedText implements Font.PreparedText {
                     new TextEffectRenderState(pose,
                             scissor,
                             x, top, color, dropShadow,
-                            positions, flags,
+                            effectPositions, flags,
                             totalAdvance, shadowOffset)
             );
         }

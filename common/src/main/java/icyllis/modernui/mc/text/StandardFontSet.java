@@ -184,6 +184,11 @@ public class StandardFontSet extends FontSet {
                         float up = TextLayout.STANDARD_BASELINE_OFFSET +
                                 (float) glyph.y / mResLevel;
                         float left = (float) glyph.x / mResLevel;
+                        var shift = TextLayoutEngine.getInstance().getFontShifts().get(outlineFont);
+                        if (shift != null) {
+                            left += shift.x();
+                            up += shift.y();
+                        }
                         float right = left + (float) glyph.width / mResLevel;
                         float down = up + (float) glyph.height / mResLevel;
                         return new BakedSheetGlyph(

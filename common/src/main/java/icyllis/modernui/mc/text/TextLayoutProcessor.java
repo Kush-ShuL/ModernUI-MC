@@ -634,7 +634,7 @@ public class TextLayoutProcessor {
             return new TextLayout(textBuf, mGlyphs.toIntArray(),
                     mInitialBakedGlyphs.toArray(new BakedGlyph[0]),
                     positions, fontIndices,
-                    mFontVec.toArray(new Font[0]),
+                    mFontVec.toArray(new Font[0]), mEngine.getFontShifts(),
                     advances, mGlyphFlags.toIntArray(),
                     lineBoundaries, mTotalAdvance,
                     mHasEffect, mHasColorEmoji, resLevel, computeFlags);

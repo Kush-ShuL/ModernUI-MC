@@ -40,6 +40,7 @@ import net.minecraft.client.gui.font.AtlasGlyphProvider;
 import net.minecraft.client.gui.font.FontManager;
 import net.minecraft.client.gui.font.FontSet;
 import net.minecraft.client.gui.font.providers.*;
+import net.minecraft.client.gui.font.providers.TrueTypeGlyphProviderDefinition.Shift;
 import net.minecraft.network.chat.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -269,6 +270,7 @@ public class TextLayoutEngine extends FontResourceManager
      * All the fonts to use. Maps typeface name to FontCollection.
      */
     private final HashMap<ResourceLocation, FontCollection> mFontCollections = new HashMap<>();
+    private volatile Map<Font, Shift> mFontShifts = Map.of();
 
     private FontCollection mRawDefaultFontCollection;
 
@@ -636,6 +638,7 @@ public class TextLayoutEngine extends FontResourceManager
 
     private static final class LoadResults extends FontResourceManager.LoadResults {
         volatile Map<ResourceLocation, FontCollection> mFontCollections;
+        final Map<Font, Shift> mFontShifts = new IdentityHashMap<>();
     }
 
     // ASYNC
@@ -672,6 +675,7 @@ public class TextLayoutEngine extends FontResourceManager
         mFontCollections.clear();
         mFontCollections.putAll(mRegisteredFonts);
         mFontCollections.putAll(results.mFontCollections);
+        mFontShifts = Collections.unmodifiableMap(results.mFontShifts);
         mRawDefaultFontCollection = mFontCollections.get(Minecraft.DEFAULT_FONT);
         // vanilla compatibility
         if (mVanillaFontManager != null) {
@@ -800,7 +804,8 @@ public class TextLayoutEngine extends FontResourceManager
             }
             var bundle = new RawFontBundle(name);
             bundles.add(bundle);
-            for (var resource : entry.getValue()) {
+            // The first matching provider wins. Resource stacks arrive lowest priority first.
+            for (var resource : entry.getValue().reversed()) {
                 try (var reader = resource.openAsReader()) {
                     var providers = GsonHelper.getAsJsonArray(Objects.requireNonNull(
                             gson.fromJson(reader, JsonObject.class)), "providers");
@@ -811,7 +816,7 @@ public class TextLayoutEngine extends FontResourceManager
                                 .parse(JsonOps.INSTANCE, metadata)
                                 .getOrThrow(JsonParseException::new)
                                 .definition();
-                        loadSingleFont(resources, name, bundle,
+                        loadSingleFont(resources, name, bundle, results,
                                 resource.sourcePackId(), i, metadata, definition);
                     }
                     LOGGER.info(MARKER, "Loaded raw font '{}' in pack: '{}'",
@@ -869,6 +874,7 @@ public class TextLayoutEngine extends FontResourceManager
     private static void loadSingleFont(@Nonnull ResourceManager resources,
                                        ResourceLocation name,
                                        RawFontBundle bundle,
+                                       LoadResults results,
                                        String sourcePackId, int index,
                                        JsonObject metadata,
                                        @Nonnull GlyphProviderDefinition definition) {
@@ -889,17 +895,19 @@ public class TextLayoutEngine extends FontResourceManager
                     LOGGER.info(MARKER, "Ignore 'oversample={}' of providers[{}] in font '{}' in pack: '{}'",
                             ttf.oversample(), index, name, sourcePackId);
                 }
-                if (metadata.has("shift")) {
-                    LOGGER.info(MARKER, "Ignore 'shift={}' of providers[{}] in font '{}' in pack: '{}'",
-                            ttf.shift(), index, name, sourcePackId);
-                }
                 if (metadata.has("skip")) {
                     LOGGER.info(MARKER, "Ignore 'skip={}' of providers[{}] in font '{}' in pack: '{}'",
                             ttf.skip(), index, name, sourcePackId);
                 }
-                bundle.families.add(
-                        createTTF(ttf.location(), resources)
-                );
+                FontFamily family = createTTF(ttf.location(), resources);
+                Shift shift = ttf.shift();
+                if (shift.x() != 0 || shift.y() != 0) {
+                    // References and fallback runs retain the actual provider's styled font.
+                    for (int style = FontPaint.NORMAL; style <= FontPaint.BOLD_ITALIC; style++) {
+                        results.mFontShifts.put(family.getClosestMatch(style), shift);
+                    }
+                }
+                bundle.families.add(family);
             }
             case SPACE -> {
                 var spaceFont = SpaceFont.create(name, (SpaceProvider.Definition) definition);
@@ -935,6 +943,10 @@ public class TextLayoutEngine extends FontResourceManager
     }
 
     ////// END Resource Reloading
+
+    Map<Font, Shift> getFontShifts() {
+        return mFontShifts;
+    }
 
 
     /**

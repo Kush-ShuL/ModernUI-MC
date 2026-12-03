@@ -23,6 +23,7 @@ import icyllis.modernui.graphics.MathUtil;
 import icyllis.modernui.graphics.text.Font;
 import icyllis.modernui.util.SparseArray;
 import net.minecraft.client.gui.font.glyphs.BakedGlyph;
+import net.minecraft.client.gui.font.providers.TrueTypeGlyphProviderDefinition.Shift;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
@@ -33,6 +34,7 @@ import org.joml.Matrix4fc;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -54,7 +56,7 @@ public class TextLayout {
      * This singleton cannot be inserted into the cache!
      */
     public static final TextLayout EMPTY = new TextLayout(new char[0], new int[0], new BakedGlyph[0], new float[0],
-            null, new Font[0], new float[0], new int[0], new int[]{0}, 0, false, false, 2, ~0);
+            null, new Font[0], Map.of(), new float[0], new int[0], new int[]{0}, 0, false, false, 2, ~0);
 
     /**
      * Default vertical adjustment to string position.
@@ -90,6 +92,7 @@ public class TextLayout {
      * Note the values are scaled to Minecraft GUI coordinates.
      */
     private final float[] mPositions;
+    private final float[] mGlyphPositions;
 
     private final byte[] mFontIndices;
     private final Font[] mFonts;
@@ -164,6 +167,7 @@ public class TextLayout {
         mBakedGlyphs = layout.mBakedGlyphs;
         mFullyBaked = layout.mFullyBaked;
         mPositions = layout.mPositions;
+        mGlyphPositions = layout.mGlyphPositions;
         mFontIndices = layout.mFontIndices;
         mFonts = layout.mFonts;
         mAdvances = layout.mAdvances;
@@ -179,7 +183,7 @@ public class TextLayout {
     TextLayout(@Nonnull char[] textBuf, @Nonnull int[] glyphs,
                @Nonnull BakedGlyph[] initialBakedGlyphs,
                @Nonnull float[] positions, @Nullable byte[] fontIndices,
-               @Nonnull Font[] fonts, @Nullable float[] advances,
+               @Nonnull Font[] fonts, @Nonnull Map<Font, Shift> shifts, @Nullable float[] advances,
                @Nonnull int[] glyphFlags, @Nullable int[] lineBoundaries,
                float totalAdvance, boolean hasEffect, boolean hasColorEmoji,
                int createdResLevel, int computedFlags) {
@@ -190,6 +194,7 @@ public class TextLayout {
         mPositions = positions;
         mFontIndices = fontIndices;
         mFonts = fonts;
+        mGlyphPositions = applyFontShifts(positions, shifts);
         mAdvances = advances;
         mGlyphFlags = glyphFlags;
         mLineBoundaries = lineBoundaries;
@@ -236,6 +241,25 @@ public class TextLayout {
         assert this != EMPTY;
         // Evict if not used in 'lifespan' seconds
         return ++mTimer > lifespan;
+    }
+
+    @Nonnull
+    private float[] applyFontShifts(float[] positions, Map<Font, Shift> shifts) {
+        if (shifts.isEmpty()) {
+            return positions;
+        }
+        float[] adjusted = positions;
+        for (int i = 0; i < mGlyphs.length; i++) {
+            Shift shift = shifts.get(getFont(i));
+            if (shift != null) {
+                if (adjusted == positions) {
+                    adjusted = positions.clone();
+                }
+                adjusted[2 * i] += shift.x();
+                adjusted[2 * i + 1] += shift.y();
+            }
+        }
+        return adjusted;
     }
 
     @Nonnull
@@ -356,7 +380,7 @@ public class TextLayout {
             top += shadowOffset;
         }
 
-        final var positions = mPositions;
+        final var positions = mGlyphPositions;
         final var flags = mGlyphFlags;
         //final boolean alignPixels = TextLayoutProcessor.sAlignPixels;
 
@@ -557,8 +581,8 @@ public class TextLayout {
                         b >>= 2;
                     }
                 }
-                final float rx1 = x + positions[i << 1];
-                final float rx2 = x + ((i + 1 == e) ? mTotalAdvance : positions[(i + 1) << 1]);
+                final float rx1 = x + mPositions[i << 1];
+                final float rx2 = x + ((i + 1 == e) ? mTotalAdvance : mPositions[(i + 1) << 1]);
                 if ((bits & CharacterStyle.STRIKETHROUGH_MASK) != 0) {
                     TextRenderEffect.drawStrikethrough(matrix, builder, rx1, rx2, baseline,
                             r, g, b, a, packedLight);
@@ -598,7 +622,7 @@ public class TextLayout {
         final float resLevel = TextLayoutEngine.adjustPixelDensityForSDF(mCreatedResLevel);
 
         final BakedGlyph[] glyphs = getGlyphs((int) resLevel);
-        final var positions = mPositions;
+        final var positions = mGlyphPositions;
         final var flags = mGlyphFlags;
         //final boolean alignPixels = TextLayoutProcessor.sAlignPixels;
 
@@ -724,6 +748,11 @@ public class TextLayout {
         return mPositions;
     }
 
+    // Providers shift glyph ink in GUI pixels. Advances and text decorations use the pen positions.
+    float[] getGlyphPositions() {
+        return mGlyphPositions;
+    }
+
     /**
      * The length and order are relative to the raw string (with formatting codes).
      * Only grapheme cluster bounds have advances, others are zeros. For example:
@@ -836,6 +865,9 @@ public class TextLayout {
         m += 16 + MathUtil.align8(mTextBuf.length << 1);
         m += 16 + MathUtil.align8(mGlyphs.length << 2); // glyphs
         m += 16 + MathUtil.align8(mPositions.length << 2); // positions
+        if (mGlyphPositions != mPositions) {
+            m += 16 + MathUtil.align8(mGlyphPositions.length << 2);
+        }
         if (mFontIndices != null) {
             m += 16 + MathUtil.align8(mFontIndices.length);
         }
