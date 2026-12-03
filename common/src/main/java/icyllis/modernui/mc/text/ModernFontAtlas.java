@@ -30,18 +30,17 @@ import icyllis.arc3d.core.MathUtil;
 import icyllis.arc3d.core.Rect2i;
 import icyllis.arc3d.core.RectanglePacker;
 import icyllis.arc3d.engine.Engine;
-import icyllis.arc3d.engine.Swizzle;
 import icyllis.modernui.annotation.NonNull;
 import icyllis.modernui.annotation.Nullable;
 import icyllis.modernui.annotation.RenderThread;
 import icyllis.modernui.core.Core;
 import icyllis.modernui.mc.ModernUIMod;
-import icyllis.modernui.mc.VulkanModIntegration;
+import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.text.TextUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.Dumpable;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nonnull;
 import javax.annotation.WillNotClose;
@@ -113,7 +112,7 @@ public class ModernFontAtlas extends AbstractTexture implements Dumpable {
     /*
      * Linear sampling with mipmaps;
      */
-    //private final boolean mLinearSampling;
+    private final FilterMode mMinFilter;
     private final boolean mUseMipmaps;
 
     // overflow and wrap
@@ -134,30 +133,15 @@ public class ModernFontAtlas extends AbstractTexture implements Dumpable {
         assert mMaxTextureSize >= 1024;
         assert mBorderWidth >= 0 && mBorderWidth <= 2;
 
-        // this is a fallback sampling method, generally used for direct mask, NEAREST is performant
-        // when used for SDF, a sampler object will override this setting
-        /*glTexParameteri(
-                GL_TEXTURE_2D,
-                GL_TEXTURE_MAG_FILTER,
-                GL_NEAREST
-        );
-        glTexParameteri(
-                GL_TEXTURE_2D,
-                GL_TEXTURE_MIN_FILTER,
-                mLinearSampling && (sLinearSamplingA8Atlas ||
-                        mMaskFormat == Engine.MASK_FORMAT_ARGB)   // color emoji requires linear sampling
-                        ? GL_LINEAR_MIPMAP_LINEAR
-                        : GL_NEAREST
-        );*/
-        boolean linear = linearSampling && (sLinearSamplingA8Atlas ||
-                mMaskFormat == Engine.MASK_FORMAT_ARGB);   // color emoji requires linear sampling
-        // color emoji uses one extra mipmap level
-        mUseMipmaps = linearSampling && mMaskFormat == Engine.MASK_FORMAT_ARGB;
-        sampler = RenderSystem.getSamplerCache().getSampler(
-                AddressMode.REPEAT, AddressMode.REPEAT,
-                linear ? FilterMode.LINEAR : FilterMode.NEAREST, FilterMode.NEAREST, mUseMipmaps
-        );
-        // sampler is from global cache, no need to close
+        mMinFilter = linearSampling && (sLinearSamplingA8Atlas || maskFormat == Engine.MASK_FORMAT_ARGB)
+                ? FilterMode.LINEAR : FilterMode.NEAREST;
+        mUseMipmaps = linearSampling && maskFormat == Engine.MASK_FORMAT_ARGB;
+    }
+
+    /** 1.21.10 keeps filtering on the texture, including during SDF draws. */
+    public void setSdfSampling(boolean sdf) {
+        texture.setTextureFilter(sdf ? FilterMode.LINEAR : mMinFilter,
+                sdf ? FilterMode.LINEAR : FilterMode.NEAREST, mUseMipmaps);
     }
 
     /**
@@ -330,28 +314,17 @@ public class ModernFontAtlas extends AbstractTexture implements Dumpable {
         assert texture != null && textureView == null;
         textureView = RenderSystem.getDevice().createTextureView(texture);
 
-        if (mMaskFormat == Engine.MASK_FORMAT_A8) {
-            // Minecraft's OpenGL backend has no real texture view,
-            // but if on Vulkan, we have to modify the VkImageView
-            switch (RenderSystem.getDevice().getBackendName()) {
-                case "OpenGL" -> {
-                    int boundTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
-                    glBindTexture(GL_TEXTURE_2D, ((GlTexture) texture).glId());
-
-                    //XXX: un-premultiplied, so 111r rather than rrrr
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_ONE);
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_ONE);
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_ONE);
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_RED);
-
-                    glBindTexture(GL_TEXTURE_2D, boundTexture);
-                }
-                case "Vulkan" -> {
-                    if (ModernUIMod.isVulkanModLoaded()) {
-                        VulkanModIntegration.replaceMainImageViewWithSwizzle(textureView, Swizzle.make("111r"));
-                    }
-                }
-            }
+        setSdfSampling(false);
+        if (mMaskFormat == Engine.MASK_FORMAT_A8 &&
+                MuiModApi.get().getRealGpuTexture(texture) instanceof GlTexture mask) {
+            int boundTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+            glBindTexture(GL_TEXTURE_2D, mask.glId());
+            // Sample the single-channel glyph mask as white with coverage in alpha.
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_ONE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_ONE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_ONE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_RED);
+            glBindTexture(GL_TEXTURE_2D, boundTexture);
         }
 
         return true;
@@ -442,7 +415,7 @@ public class ModernFontAtlas extends AbstractTexture implements Dumpable {
     }
 
     @Override
-    public void dumpContents(@Nonnull Identifier selfId, @Nonnull Path dir) throws IOException {
+    public void dumpContents(@Nonnull ResourceLocation selfId, @Nonnull Path dir) throws IOException {
         GpuTexture texture = this.texture;
         if (texture == null)
             return;

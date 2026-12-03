@@ -21,12 +21,12 @@ package icyllis.modernui.mc;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import icyllis.modernui.animation.ColorEvaluator;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.*;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Marker;
@@ -46,7 +46,7 @@ public enum BlurHandler {
     INSTANCE;
 
     private static final Marker MARKER = MarkerManager.getMarker("Blur");
-    private static final Identifier GAUSSIAN_BLUR =
+    private static final ResourceLocation GAUSSIAN_BLUR =
             ModernUIMod.location("gaussian_blur");
 
     /**
@@ -91,6 +91,11 @@ public enum BlurHandler {
     private boolean mHasScreen;
 
     private float mVolumeMultiplier = 1;
+    private boolean mGlobalGainApplied;
+
+    public float getGameVolumeMultiplier() {
+        return sGlobalVolumeControl ? 1.0f : mVolumeMultiplier;
+    }
 
     /**
      * Use blur shader in game renderer post-processing.
@@ -206,7 +211,7 @@ public enum BlurHandler {
         } else {
             targetVolumeMultiplier = sMasterVolumeInactive;
         }
-        if (mVolumeMultiplier != targetVolumeMultiplier) {
+        if (mVolumeMultiplier != targetVolumeMultiplier || mGlobalGainApplied != sGlobalVolumeControl) {
             // fade down is slower, 1 second = 20 ticks
             if (mVolumeMultiplier < targetVolumeMultiplier) {
                 mVolumeMultiplier = Math.min(
@@ -219,16 +224,18 @@ public enum BlurHandler {
                         targetVolumeMultiplier
                 );
             }
-            if (sGlobalVolumeControl) {
-                AL10.alListenerf(AL10.AL_GAIN, mVolumeMultiplier);
-            } else {
-                minecraft.getSoundManager().updateCategoryVolume(SoundSource.MASTER, mVolumeMultiplier);
+            if (sGlobalVolumeControl || mGlobalGainApplied) {
+                AL10.alListenerf(AL10.AL_GAIN, sGlobalVolumeControl ? mVolumeMultiplier : 1.0f);
             }
+            if (!sGlobalVolumeControl || !mGlobalGainApplied) {
+                minecraft.getSoundManager().updateSourceVolume(SoundSource.MASTER);
+            }
+            mGlobalGainApplied = sGlobalVolumeControl;
         }
     }
 
     // INTERNAL HOOK
-    public void drawScreenBackground(@Nonnull GuiGraphicsExtractor gr, int x1, int y1, int x2, int y2) {
+    public void drawScreenBackground(@Nonnull GuiGraphics gr, int x1, int y1, int x2, int y2) {
         if (minecraft.level == null) {
             gr.fill(x1, y1, x2, y2, 0xFF191919);
         } else {

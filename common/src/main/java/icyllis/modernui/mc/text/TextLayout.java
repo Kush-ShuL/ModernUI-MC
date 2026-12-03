@@ -25,8 +25,9 @@ import icyllis.modernui.util.SparseArray;
 import net.minecraft.client.gui.font.glyphs.BakedGlyph;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.ARGB;
+import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
 import javax.annotation.Nonnull;
@@ -311,16 +312,17 @@ public class TextLayout {
      * @param polygonOffset polygon offset layering requested?
      * @param uniformScale  additional scale factor if uniform scale
      * @param bgColor       the background color of the text in 0xAARRGGBB format
-     * @param packedLight   see {@link net.minecraft.util.LightCoordsUtil}
+     * @param packedLight   see {@link net.minecraft.client.renderer.LightTexture}
      * @return the total advance, always positive
      */
-    public float drawText(@Nonnull final Matrix4fc matrix,
+    public float drawText(@Nonnull final Matrix4fc pose,
                           @Nonnull final MultiBufferSource source,
                           float x, float top,
                           int r, int g, int b, final int a,
                           final boolean isShadow, int preferredMode,
                           final boolean polygonOffset, final float uniformScale,
                           final int bgColor, final int packedLight) {
+        Matrix4f matrix = pose instanceof Matrix4f m ? m : new Matrix4f(pose);
         final int startR = r;
         final int startG = g;
         final int startB = b;
@@ -360,7 +362,7 @@ public class TextLayout {
 
         final float baseline = top + sBaselineOffset;
 
-        Identifier prevTexture = null;
+        ResourceLocation prevTexture = null;
         int prevMode = -1;
         net.minecraft.client.gui.Font.DisplayMode prevVanillaDisplayMode = null;
         VertexConsumer builder = null;
@@ -414,7 +416,7 @@ public class TextLayout {
             final float w;
             final float h;
             final int mode;
-            final Identifier texture;
+            final ResourceLocation texture;
             boolean fakeItalic = false;
             int ascent = 0;
             net.minecraft.client.gui.Font.DisplayMode vanillaDisplayMode = null;
@@ -584,14 +586,15 @@ public class TextLayout {
      * @param g           the default outline green value (0...255)
      * @param b           the default outline blue value (0...255)
      * @param a           the alpha value (0...255)
-     * @param packedLight see {@link net.minecraft.util.LightCoordsUtil}
+     * @param packedLight see {@link net.minecraft.client.renderer.LightTexture}
      */
     @SuppressWarnings("UnnecessaryLocalVariable")
-    public void drawTextOutline(@Nonnull Matrix4fc matrix,
+    public void drawTextOutline(@Nonnull Matrix4fc pose,
                                 @Nonnull MultiBufferSource source,
                                 final float x, final float top,
                                 int r, int g, int b, int a,
                                 int packedLight) {
+        Matrix4f matrix = pose instanceof Matrix4f m ? m : new Matrix4f(pose);
         final float resLevel = TextLayoutEngine.adjustPixelDensityForSDF(mCreatedResLevel);
 
         final BakedGlyph[] glyphs = getGlyphs((int) resLevel);

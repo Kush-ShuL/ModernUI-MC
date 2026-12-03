@@ -19,20 +19,17 @@
 package icyllis.modernui.mc;
 
 import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.opengl.GlTextureView;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.*;
 import icyllis.arc3d.core.MathUtil;
 import icyllis.arc3d.core.*;
 import icyllis.arc3d.engine.*;
 import icyllis.arc3d.granite.*;
 import icyllis.arc3d.opengl.*;
-import icyllis.arc3d.vulkan.VulkanImage;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.R;
 import icyllis.modernui.annotation.*;
@@ -59,22 +56,21 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.*;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.state.gui.BlitRenderState;
-import net.minecraft.client.renderer.state.gui.GuiRenderState;
+import net.minecraft.client.gui.render.state.BlitRenderState;
+import net.minecraft.client.gui.render.state.GuiRenderState;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.Util;
-import net.minecraft.util.thread.BlockableEventLoop;
+import net.minecraft.Util;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import org.apache.commons.io.output.StringBuilderWriter;
@@ -160,13 +156,8 @@ public abstract class UIManager implements LifecycleOwner {
     private long mLastPurgeNanos;
 
     private GlTexture_Wrapped mLayerTexture;
-    private GlTextureView mLayerTextureView;
+    private GpuTextureView mLayerTextureView;
 
-    private GpuTexture mLayerTexture_Vulkan;
-    private GpuTextureView mLayerTextureView_Vulkan;
-
-    @RawPtr
-    private VulkanImage mLastSubmittedVulkanLayer;
 
     public final TooltipRenderer mTooltipRenderer = new TooltipRenderer();
 
@@ -258,7 +249,7 @@ public abstract class UIManager implements LifecycleOwner {
                     continue;
                 } else {
                     minecraft.schedule(this::dump);
-                    BlockableEventLoop.relayDelayCrash(CrashReport.forThrowable(e, "Exception on UI thread"));
+                    minecraft.delayCrash(CrashReport.forThrowable(e, "Exception on UI thread"));
                 }
             }
             break;
@@ -364,8 +355,6 @@ public abstract class UIManager implements LifecycleOwner {
         mScreen = screen;
         // ensure it's resized
         resize(minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight());
-        //TODO core framework lacks IME support
-        minecraft.textInputManager().startTextInput();
     }
 
     @UiThread
@@ -611,7 +600,7 @@ public abstract class UIManager implements LifecycleOwner {
                 }
             }
         }
-        if (!event.hasControlDownWithQuirk() || !event.hasShiftDown() || !ModernUIMod.isDeveloperMode()) {
+        if (!event.hasControlDown() || !event.hasShiftDown() || !ModernUIMod.isDeveloperMode()) {
             return;
         }
         if (action == GLFW_PRESS) {
@@ -685,9 +674,9 @@ public abstract class UIManager implements LifecycleOwner {
             final String sound = sDingSound;
             final float volume = sDingVolume;
             if (volume > 0) {
-                Identifier soundEvent = null;
+                ResourceLocation soundEvent = null;
                 if (sound != null && !sound.isEmpty()) {
-                    soundEvent = Identifier.tryParse(sound);
+                    soundEvent = ResourceLocation.tryParse(sound);
                     if (soundEvent == null) {
                         LOGGER.warn(MARKER, "The specified ding sound \"{}\" has wrong format", sound);
                     } else if (minecraft.getSoundManager().getSoundEvent(soundEvent) == null) {
@@ -787,7 +776,7 @@ public abstract class UIManager implements LifecycleOwner {
     protected void changeRadialBlur() {
         if (minecraft.gameRenderer.currentPostEffect() == null) {
             LOGGER.info(MARKER, "Load post-processing effect");
-            final Identifier effect;
+            final ResourceLocation effect;
             if (InputConstants.isKeyDown(minecraft.getWindow(), GLFW_KEY_RIGHT_SHIFT)) {
                 effect = ModernUIMod.location("grayscale");
             } else {
@@ -813,7 +802,7 @@ public abstract class UIManager implements LifecycleOwner {
 
             } catch (IllegalAccessException | InvocationTargetException ignored) {
             }*/
-            minecraft.gui.getChat().addClientSystemMessage(Component.literal(str).withStyle(ChatFormatting.GRAY));
+            minecraft.gui.getChat().addMessage(Component.literal(str).withStyle(ChatFormatting.GRAY));
         }
         LOGGER.info(MARKER, str);
     }
@@ -830,7 +819,7 @@ public abstract class UIManager implements LifecycleOwner {
         if (menu != null) {
             pw.println(menu.getClass().getSimpleName());
             try {
-                Identifier name = BuiltInRegistries.MENU.getKey(menu.getType());
+                ResourceLocation name = BuiltInRegistries.MENU.getKey(menu.getType());
                 pw.print("  Registry Name: ");
                 pw.println(name);
             } catch (Exception ignored) {
@@ -898,7 +887,7 @@ public abstract class UIManager implements LifecycleOwner {
     }
 
     @RenderThread
-    public void render(@Nonnull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
+    public void render(@Nonnull GuiGraphics gr, int mouseX, int mouseY, float deltaTick) {
         if (mNoRender) {
             /*if (mScreen != null) {
                 String error = Language.getInstance().getOrDefault("error.modernui.gl_caps");
@@ -908,9 +897,6 @@ public abstract class UIManager implements LifecycleOwner {
             }*/
             return;
         }
-
-
-
 
         @RawPtr
         ImmediateContext context = Core.requireImmediateContext();
@@ -939,8 +925,6 @@ public abstract class UIManager implements LifecycleOwner {
             context.checkForFinishedWork();
         }
 
-
-
         if (context.getDevice() instanceof GLDevice) {
             // force changing Blaze3D state
             for (int i = 0; i <= 3; i++) {
@@ -968,11 +952,6 @@ public abstract class UIManager implements LifecycleOwner {
             GlStateManager._disableCull();
         }
 
-
-
-
-
-
         if (surface != null) {
             if (surface.getImage() instanceof @RawPtr GLTexture layer) {
                 // draw off-screen target to Minecraft mainTarget (not the default framebuffer)
@@ -983,8 +962,8 @@ public abstract class UIManager implements LifecycleOwner {
                     }
                     layer.ref();
                     mLayerTexture = new GlTexture_Wrapped(layer); // move
-                    mLayerTextureView = (GlTextureView) RenderSystem.getDevice()
-                            .createTextureView(mLayerTexture);
+                    mLayerTexture.setTextureFilter(FilterMode.NEAREST, false);
+                    mLayerTextureView = MuiModApi.get().getRealGpuDevice().createTextureView(mLayerTexture);
                 } else {
                     // ensure there's ref before submitting to the GPU
                     mLayerTexture.touch();
@@ -994,42 +973,13 @@ public abstract class UIManager implements LifecycleOwner {
                         // render target is always premultiplied
                         RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
                         // using the nearest sampler is performant
-                        TextureSetup.singleTexture(mLayerTextureView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)),
+                        TextureSetup.singleTexture(mLayerTextureView),
                         new Matrix3x2f().scale(1.0F / minecraft.getWindow().getGuiScale()),
                         0, 0, minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(),
                         0.0F, 1.0F, 0.0F, 1.0F,
                         ~0,
                         /*scissorArea*/ null
                 ));
-            } else if (surface.getImage() instanceof @RawPtr VulkanImage layer) {
-                if (ModernUIMod.isVulkanModLoaded()) {
-                    if (mLayerTexture_Vulkan == null || !VulkanModIntegration.sameImage(mLayerTexture_Vulkan, layer)) {
-                        if (mLayerTexture_Vulkan != null) {
-                            // there's nothing to close, because the resource is managed by us
-                            mLayerTexture_Vulkan = null;
-                            mLayerTextureView_Vulkan.close();
-                        }
-                        mLayerTexture_Vulkan = VulkanModIntegration.wrapTextureImageFromArc3D(layer);
-                        mLayerTextureView_Vulkan = RenderSystem.getDevice()
-                                .createTextureView(mLayerTexture_Vulkan);
-                    }
-                    layer.refCommandBuffer();
-                    VulkanModIntegration.syncImageLayoutFromArc3D(mLayerTexture_Vulkan, layer);
-                    gr.nextStratum();
-                    MuiModApi.get().submitGuiElementRenderState(gr, new BlitRenderState(
-                            // render target is always premultiplied
-                            RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
-                            // using the nearest sampler is performant
-                            TextureSetup.singleTexture(mLayerTextureView_Vulkan, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)),
-                            new Matrix3x2f().scale(1.0F / minecraft.getWindow().getGuiScale()),
-                            0, 0, minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(),
-                            0.0F, 1.0F, 0.0F, 1.0F,
-                            ~0,
-                            /*scissorArea*/ null
-                    ));
-                    VulkanModIntegration.addFrameOp(layer::unrefCommandBuffer);
-                }
-                mLastSubmittedVulkanLayer = layer;
             }
         }
         RefCnt.move(surface);
@@ -1079,16 +1029,15 @@ public abstract class UIManager implements LifecycleOwner {
         mRoot.mRawDrawHandlers.clear();
         mScreen = null;
         glfwSetCursor(minecraft.getWindow().handle(), MemoryUtil.NULL);
-        minecraft.textInputManager().stopTextInput();
     }
 
     public void drawExtTooltip(ItemStack itemStack,
-                               GuiGraphicsExtractor graphics,
+                               GuiGraphics graphics,
                                List<ClientTooltipComponent> components,
                                int x, int y, Font font,
                                int screenWidth, int screenHeight,
                                ClientTooltipPositioner positioner,
-                               Identifier tooltipStyle) {
+                               ResourceLocation tooltipStyle) {
         // screen coordinates to pixels for rendering
         final Window window = minecraft.getWindow();
         final MouseHandler mouseHandler = minecraft.mouseHandler;
@@ -1134,7 +1083,7 @@ public abstract class UIManager implements LifecycleOwner {
         if (minecraft.isRunning() && mRunning &&
                 mScreen == null && minecraft.getOverlay() == null) {
             // Render the UI above everything
-            render(new GuiGraphicsExtractor(minecraft, guiRenderState, 0, 0), 0, 0, 0);
+            render(new GuiGraphics(minecraft, guiRenderState), 0, 0, 0);
         }
     }
 
@@ -1171,12 +1120,6 @@ public abstract class UIManager implements LifecycleOwner {
                 // we can drop the ref after submitting to the GPU
                 mLayerTexture.close();
             }
-            if (mLayerTexture_Vulkan != null && mLastSubmittedVulkanLayer != null) {
-                if (ModernUIMod.isVulkanModLoaded()) {
-                    VulkanModIntegration.syncImageLayoutFromVulkan(mLayerTexture_Vulkan, mLastSubmittedVulkanLayer);
-                }
-                mLastSubmittedVulkanLayer = null;
-            }
             if (!minecraft.isRunning() && mRunning) {
                 mRunning = false;
                 mRoot.mHandler.post(this::finish);
@@ -1184,11 +1127,6 @@ public abstract class UIManager implements LifecycleOwner {
                     mLayerTextureView.close();
                     mLayerTextureView = null;
                     mLayerTexture = null;
-                }
-                if (mLayerTexture_Vulkan != null) {
-                    mLayerTexture_Vulkan = null;
-                    mLayerTextureView_Vulkan.close();
-                    mLayerTextureView_Vulkan = null;
                 }
                 // later destroy() will be called
             }
@@ -1218,7 +1156,7 @@ public abstract class UIManager implements LifecycleOwner {
                     sb.appendCodePoint(cp++);
                 }
                 mTestCodepoint = end;
-                minecraft.gui.getChat().addClientSystemMessage(Component.literal(sb.toString()));
+                minecraft.gui.getChat().addMessage(Component.literal(sb.toString()));
             }
         }
     }

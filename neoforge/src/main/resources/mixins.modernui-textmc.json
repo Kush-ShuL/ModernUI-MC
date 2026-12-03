@@ -8,7 +8,6 @@
   "client": [
     "AccessBufferSource",
     "AccessFontManager",
-    "MixinActiveTextCollector",
     "MixinBidiReorder",
     "MixinClientLanguage",
     "MixinContextualBar",

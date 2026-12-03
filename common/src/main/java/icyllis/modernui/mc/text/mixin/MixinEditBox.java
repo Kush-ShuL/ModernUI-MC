@@ -23,12 +23,11 @@ import icyllis.modernui.mc.GradientRectangleRenderState;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.mc.text.*;
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.IMEPreeditOverlay;
-import net.minecraft.client.gui.components.TextCursorUtils;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.*;
@@ -36,7 +35,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
-import net.minecraft.util.Util;
 import org.joml.Matrix3x2f;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.*;
@@ -46,9 +44,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BiFunction;
 
 /**
  * Changes:
@@ -65,6 +61,10 @@ import java.util.function.BiFunction;
  */
 @Mixin(EditBox.class)
 public abstract class MixinEditBox extends AbstractWidget {
+
+    @Shadow
+    @Final
+    private static String CURSOR_APPEND_CHARACTER;
 
     @Shadow
     private boolean isEditable;
@@ -99,6 +99,12 @@ public abstract class MixinEditBox extends AbstractWidget {
     private List<EditBox.TextFormatter> formatters;
 
     @Shadow
+    private boolean textShadow;
+
+    @Shadow
+    protected abstract FormattedCharSequence applyFormat(String text, int offset);
+
+    @Shadow
     private int textX;
 
     @Shadow
@@ -112,22 +118,9 @@ public abstract class MixinEditBox extends AbstractWidget {
     @Nullable
     private Component hint;
 
-    @Shadow
-    @Nullable
-    private IMEPreeditOverlay preeditOverlay;
-
     public MixinEditBox(int x, int y, int w, int h, Component msg) {
         super(x, y, w, h, msg);
     }
-
-    /*@Inject(method = "<init>(Lnet/minecraft/client/gui/Font;IIIILnet/minecraft/client/gui/components/EditBox;" +
-            "Lnet/minecraft/network/chat/Component;)V",
-            at = @At("RETURN"))
-    public void EditBox(Font font, int x, int y, int w, int h, @Nullable EditBox src, Component msg,
-                        CallbackInfo ci) {
-        // fast path
-        formatter = (s, i) -> new VanillaTextWrapper(s);
-    }*/
 
     @Shadow
     public abstract int getInnerWidth();
@@ -135,19 +128,16 @@ public abstract class MixinEditBox extends AbstractWidget {
     @Shadow
     protected abstract int getMaxLength();
 
-    @Shadow
-    protected abstract FormattedCharSequence applyFormat(String text, int offset);
-
     /**
      * @author BloCamLimb
      * @reason Modern Text Engine
      */
     @Inject(
-            method = "extractWidgetRenderState",
+            method = "renderWidget",
             at = @At(value = "FIELD", target = "Lnet/minecraft/client/gui/components/EditBox;isEditable:Z",
                     opcode = Opcodes.GETFIELD),
             cancellable = true)
-    public void onRenderWidget(@Nonnull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTicks,
+    public void onRenderWidget(@Nonnull GuiGraphics gr, int mouseX, int mouseY, float deltaTicks,
                                CallbackInfo ci) {
         final TextLayoutEngine engine = TextLayoutEngine.getInstance();
 
@@ -166,21 +156,16 @@ public abstract class MixinEditBox extends AbstractWidget {
         final int baseY = textY;
         float hori = baseX;
 
-        final boolean separate;
+        final boolean separate = !formatters.isEmpty();
         if (!viewText.isEmpty()) {
-            String subText = cursorInRange ? viewText.substring(0, viewCursorPos) : viewText;
-            FormattedCharSequence subSequence = applyFormat(subText, displayPos);
-            if (!(subSequence instanceof VanillaTextWrapper)) {
-                separate = true;
-                gr.text(font, subSequence, baseX, baseY, color, true);
-                hori += engine.getStringSplitter().measureText(subSequence);
+            if (separate) {
+                String prefix = cursorInRange ? viewText.substring(0, viewCursorPos) : viewText;
+                FormattedCharSequence sequence = applyFormat(prefix, displayPos);
+                gr.drawString(font, sequence, baseX, baseY, color, textShadow);
+                hori += engine.getStringSplitter().measureText(sequence);
             } else {
-                separate = false;
-                gr.text(font, new VanillaTextWrapper(viewText), baseX, baseY, color, true);
-                hori += engine.getStringSplitter().measureText(viewText);
+                gr.drawString(font, new VanillaTextWrapper(viewText), baseX, baseY, color, textShadow);
             }
-        } else {
-            separate = false;
         }
 
         final boolean cursorNotAtEnd = cursorPos < value.length() || value.length() >= getMaxLength();
@@ -189,18 +174,7 @@ public abstract class MixinEditBox extends AbstractWidget {
         final float cursorX;
         if (cursorInRange) {
             if (!separate && !viewText.isEmpty()) {
-                TextLayout layout = engine.lookupVanillaLayout(viewText,
-                        Style.EMPTY, TextLayoutEngine.COMPUTE_ADVANCES);
-                float curAdv = 0;
-                int stripIndex = 0;
-                for (int i = 0; i < viewCursorPos; i++) {
-                    if (viewText.charAt(i) == ChatFormatting.PREFIX_CODE) {
-                        i++;
-                        continue;
-                    }
-                    curAdv += layout.getAdvances()[stripIndex++];
-                }
-                cursorX = baseX + curAdv;
+                cursorX = baseX + modernUI_MC$prefixWidth(engine, viewText, viewCursorPos);
             } else {
                 cursorX = hori;
             }
@@ -213,34 +187,26 @@ public abstract class MixinEditBox extends AbstractWidget {
             FormattedCharSequence subSequence = applyFormat(subText, cursorPos);
             gr.pose().pushMatrix();
             gr.pose().translate(hori - baseX, 0);
-            gr.text(font, subSequence, baseX, baseY, color, true);
+            gr.drawString(font, subSequence, baseX, baseY, color, textShadow);
             gr.pose().popMatrix();
         }
 
         if (hint != null && viewText.isEmpty() && !isFocused()) {
-            gr.text(font, hint, baseX, baseY, color);
+            gr.drawString(font, hint, baseX, baseY, color);
         }
 
         if (!cursorNotAtEnd && suggestion != null) {
             gr.pose().pushMatrix();
             gr.pose().translate(cursorX - baseX, 0);
-            gr.text(font, suggestion, baseX, baseY, 0xFF808080, true);
+            gr.drawString(font, suggestion, baseX, baseY, 0xFF808080, textShadow);
             gr.pose().popMatrix();
         }
 
         if (viewCursorPos != clampedViewHighlightPos) {
-            TextLayout layout = engine.lookupVanillaLayout(viewText,
-                    Style.EMPTY, TextLayoutEngine.COMPUTE_ADVANCES);
-            float startX = baseX;
+            float startX = baseX + (separate
+                    ? engine.getStringSplitter().measureText(applyFormat(viewText.substring(0, clampedViewHighlightPos), displayPos))
+                    : modernUI_MC$prefixWidth(engine, viewText, clampedViewHighlightPos));
             float endX = cursorX;
-            int stripIndex = 0;
-            for (int i = 0; i < clampedViewHighlightPos; i++) {
-                if (viewText.charAt(i) == ChatFormatting.PREFIX_CODE) {
-                    i++;
-                    continue;
-                }
-                startX += layout.getAdvances()[stripIndex++];
-            }
 
             if (endX < startX) {
                 float temp = startX;
@@ -279,18 +245,28 @@ public abstract class MixinEditBox extends AbstractWidget {
             } else {
                 gr.pose().pushMatrix();
                 gr.pose().translate(cursorX - baseX, 0);
-                TextCursorUtils.extractAppendCursor(gr, font, baseX, baseY, color, true);
+                gr.drawString(font, CURSOR_APPEND_CHARACTER, baseX, baseY, color, textShadow);
                 gr.pose().popMatrix();
             }
         }
         if (isHovered()) {
             gr.requestCursor(isEditable ? CursorTypes.IBEAM : CursorTypes.NOT_ALLOWED);
         }
-        if (preeditOverlay != null) {
-            preeditOverlay.updateInputPosition((int) cursorX, textY);
-            gr.setPreeditOverlay(preeditOverlay);
-        }
-        // unconditional
         ci.cancel();
+    }
+
+    @Unique
+    private static float modernUI_MC$prefixWidth(TextLayoutEngine engine, String text, int end) {
+        TextLayout layout = engine.lookupVanillaLayout(text, Style.EMPTY, TextLayoutEngine.COMPUTE_ADVANCES);
+        float width = 0;
+        int glyphIndex = 0;
+        for (int i = 0; i < end; i++) {
+            if (text.charAt(i) == ChatFormatting.PREFIX_CODE) {
+                i++;
+            } else {
+                width += layout.getAdvances()[glyphIndex++];
+            }
+        }
+        return width;
     }
 }

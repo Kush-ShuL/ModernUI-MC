@@ -19,7 +19,7 @@
 package icyllis.modernui.mc;
 
 import icyllis.modernui.ModernUI;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import org.apache.logging.log4j.*;
 
 import javax.annotation.Nonnull;
@@ -69,8 +69,8 @@ public abstract class ModernUIMod {
     }
 
     @Nonnull
-    public static Identifier location(String path) {
-        return Identifier.fromNamespaceAndPath(ModernUI.ID, path);
+    public static ResourceLocation location(String path) {
+        return ResourceLocation.fromNamespaceAndPath(ModernUI.ID, path);
     }
 
     public static boolean isOptiFineLoaded() {
