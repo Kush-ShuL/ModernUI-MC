@@ -202,12 +202,13 @@ public abstract class UIManager implements LifecycleOwner {
         });
         MuiModApi.addOnRenderFrameListener(this::onRenderFrame);
 
+        // PointerIcon creates native GLFW cursors on first use, which must be on the window thread.
+        PointerIcon.getSystemIcon(PointerIcon.TYPE_DEFAULT);
+        mRunning = true;
         mUiThread = new Thread(this::run, "UI thread");
         mUiThread.start();
         // integrated with Minecraft
         AudioManager.getInstance().initialize(/*integrated*/ true);
-
-        mRunning = true;
     }
 
     @RenderThread
@@ -344,13 +345,16 @@ public abstract class UIManager implements LifecycleOwner {
                 LOGGER.warn(MARKER, "You cannot set multiple screens.");
                 return;
             }
-            mRoot.mHandler.post(this::suppressLayoutTransition);
-            mFragmentController.getFragmentManager().beginTransaction()
-                    .add(fragment_container, screen.getFragment(), "main")
-                    .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
-                    .setReorderingAllowed(true)
-                    .commit();
-            mRoot.mHandler.post(this::restoreLayoutTransition);
+            Fragment fragment = screen.getFragment();
+            mRoot.mHandler.post(() -> {
+                suppressLayoutTransition();
+                mFragmentController.getFragmentManager().beginTransaction()
+                        .add(fragment_container, fragment, "main")
+                        .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
+                        .setReorderingAllowed(true)
+                        .commitNow();
+                restoreLayoutTransition();
+            });
         }
         mScreen = screen;
         // ensure it's resized
@@ -1020,12 +1024,15 @@ public abstract class UIManager implements LifecycleOwner {
             LOGGER.warn(MARKER, "No screen to remove, try to remove {}, but have {}", target, screen);
             return;
         }
-        mRoot.mHandler.post(this::suppressLayoutTransition);
-        mFragmentController.getFragmentManager().beginTransaction()
-                .remove(screen.getFragment())
-                .setReorderingAllowed(true)
-                .commit();
-        mRoot.mHandler.post(this::restoreLayoutTransition);
+        Fragment fragment = screen.getFragment();
+        mRoot.mHandler.post(() -> {
+            suppressLayoutTransition();
+            mFragmentController.getFragmentManager().beginTransaction()
+                    .remove(fragment)
+                    .setReorderingAllowed(true)
+                    .commitNow();
+            restoreLayoutTransition();
+        });
         mRoot.mRawDrawHandlers.clear();
         mScreen = null;
         glfwSetCursor(minecraft.getWindow().handle(), MemoryUtil.NULL);
