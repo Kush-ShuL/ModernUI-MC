@@ -194,6 +194,7 @@
   "gui.modernui.configValue": "Config Value",
   "gui.modernui.browseFiles": "Browse Files",
   "gui.modernui.sourceCode_ssss": "Source Code: %s %s %s %s",
+  "gui.modernui.backportRepository_ss": "%s backport repository: %s",
   "gui.modernui.modReleases_ssss": "Mod Releases: %s %s %s %s",
   "gui.modernui.community_ssss": "Community: %s %s %s %s",
   "gui.modernui.whatsNewIn_s": "What's New in %s",

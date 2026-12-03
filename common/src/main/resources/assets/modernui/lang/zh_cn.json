@@ -194,6 +194,7 @@
   "gui.modernui.configValue": "配置值",
   "gui.modernui.browseFiles": "浏览文件",
   "gui.modernui.sourceCode_ssss": "源代码：%s %s %s %s",
+  "gui.modernui.backportRepository_ss": "%s 移植版仓库：%s",
   "gui.modernui.modReleases_ssss": "模组发布：%s %s %s %s",
   "gui.modernui.community_ssss": "社区：%s %s %s %s",
   "gui.modernui.whatsNewIn_s": "%s 更新内容",

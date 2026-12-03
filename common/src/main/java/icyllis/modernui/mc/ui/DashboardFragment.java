@@ -153,6 +153,8 @@ public class DashboardFragment extends Fragment {
                                     "[ModernUI](https://github.com/BloCamLimb/ModernUI)",
                                     "[ModernUI-MC](https://github.com/BloCamLimb/ModernUI-MC)",
                                     "", "") + "  \n" +
+                                    I18n.get("gui.modernui.backportRepository_ss", "NeoForge 1.21.10",
+                                            "[Kush-ShuL/ModernUI-MC](https://github.com/Kush-ShuL/ModernUI-MC/tree/neoforge-1.21.10)") + "  \n" +
                                     I18n.get("gui.modernui.modReleases_ssss",
                                             "[CurseForge](https://www.curseforge.com/minecraft/mc-mods/modern-ui)",
                                             "[Modrinth](https://modrinth.com/mod/modern-ui)",
