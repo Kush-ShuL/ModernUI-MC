@@ -24,6 +24,7 @@ import icyllis.arc3d.engine.ContextOptions;
 import icyllis.modernui.core.Core;
 import icyllis.modernui.mc.ModernUIClient;
 import icyllis.modernui.mc.ModernUIMod;
+import icyllis.modernui.mc.UIManager;
 import icyllis.modernui.mc.neoforge.UIManagerForge;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.TimeSource;
@@ -57,7 +58,7 @@ public class MixinRenderSystem {
                                        BiFunction<ResourceLocation, ShaderType, String> defaultShaderSource,
                                        boolean enableDebugLabels, CallbackInfo ci) {
         Core.initialize();
-        ContextOptions options = new ContextOptions();
+        ContextOptions options = UIManager.createRendererOptions();
         String value = ModernUIClient.getBootstrapProperty(ModernUIClient.BOOTSTRAP_USE_STAGING_BUFFERS_IN_OPENGL);
         if (value != null) {
             options.mUseStagingBuffers = Boolean.parseBoolean(value);

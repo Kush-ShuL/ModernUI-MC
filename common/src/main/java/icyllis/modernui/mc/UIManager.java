@@ -88,6 +88,8 @@ import javax.annotation.Nullable;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import static icyllis.modernui.mc.ModernUIMod.LOGGER;
 import static org.lwjgl.glfw.GLFW.*;
@@ -101,6 +103,10 @@ public abstract class UIManager implements LifecycleOwner {
 
     // the logger marker
     protected static final Marker MARKER = MarkerManager.getMarker("UIManager");
+
+    private static final ExecutorService PIPELINE_COMPILER = Executors.newFixedThreadPool(
+            Math.min(2, Runtime.getRuntime().availableProcessors()),
+            Thread.ofPlatform().daemon().name("ModernUI shader compiler-", 1).factory());
 
     // configs
     public static volatile boolean sDingEnabled;
@@ -209,6 +215,13 @@ public abstract class UIManager implements LifecycleOwner {
         mUiThread.start();
         // integrated with Minecraft
         AudioManager.getInstance().initialize(/*integrated*/ true);
+    }
+
+    public static ContextOptions createRendererOptions() {
+        ContextOptions options = new ContextOptions();
+        // Drawing waits for these jobs, so they must be able to run when the common pool is busy.
+        options.mPipelineCompilationExecutor = PIPELINE_COMPILER;
+        return options;
     }
 
     @RenderThread
@@ -1185,6 +1198,7 @@ public abstract class UIManager implements LifecycleOwner {
                 e.printStackTrace();
             }
         }
+        PIPELINE_COMPILER.shutdown();
         LOGGER.debug(MARKER, "Quited Modern UI");
     }
 

@@ -41,6 +41,7 @@ import icyllis.modernui.util.ColorStateList;
 import icyllis.modernui.util.DataSet;
 import icyllis.modernui.view.*;
 import icyllis.modernui.widget.*;
+import net.minecraft.Util;
 import net.minecraft.client.resources.language.I18n;
 
 import java.io.BufferedReader;
@@ -536,7 +537,7 @@ public class DashboardFragment extends Fragment {
                         connection.disconnect();
                     }
                 }
-            }).whenCompleteAsync((res, ex) -> {
+            }, Util.nonCriticalIoPool()).whenCompleteAsync((res, ex) -> {
                 if (ex != null) {
                     Throwable cause = ex instanceof CompletionException ? ex.getCause() : ex;
                     ModernUIMod.LOGGER.warn(CenterFragment2.MARKER,
